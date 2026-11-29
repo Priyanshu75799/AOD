@@ -47,7 +47,7 @@ Version 1.4 focuses on improving AOD window stability, reducing potential music-
   - Mint Teal
 - AOD Refresh Frequency: Configure update intervals of "500ms", "2sec", "3sec", "5sec" (default), "7sec", "10sec", and "15sec".
 
-2. Media Player Widget
+## 2. Media Player Widget
 
 Control currently playing media directly from the AOD window.
 
@@ -57,7 +57,7 @@ Control currently playing media directly from the AOD window.
 - Music controls appear 5 seconds after AOD window activation to reduce potential window initialization and lifecycle conflicts.
 - Disabled by default and can be enabled through Settings.
 
-3. OLED Burn-in Protection
+## 3. OLED Burn-in Protection
 
 - Pixel Shifting: Minute-by-minute pixel position adjustment to help reduce the risk of static image retention on OLED displays.
 - Configurable Protection: Pixel shifting is enabled by default.
@@ -77,7 +77,7 @@ Real-time charging statistics include:
 - Live charging metrics.
 - Instant Reset Stats functionality.
 
-5. Battery Usage Dashboard
+## 5. Battery Usage Dashboard
 
 A battery monitoring interface inspired by the visual design of Stock Android and Google Pixel battery statistics.
 
@@ -106,7 +106,7 @@ Additional behavior:
 
 Feature detection and availability may vary depending on the device manufacturer and Android version.
 
-7. AOD Navigation & Settings
+## 7. AOD Navigation & Settings
 
 - Settings Shortcut: Gear icon on the main dashboard provides direct access to Settings.
 - AOD Controls Hub: Dedicated section for Screen Saver timers, brightness reduction, and AOD refresh settings.
