@@ -6,22 +6,25 @@ It provides a customizable always-on screen, real-time charging telemetry, batte
 
 ---
 
-## What's New in Version 1.4
+What's New in Version 1.4
 
-Version 1.4 is a major stability and functionality update focused on resolving issues identified in v1.3, improving device compatibility, and refining the overall AOD experience.
+Version 1.4 is a major stability and functionality update focused on resolving issues identified in previous builds, improving device compatibility, and refining the overall AOD experience.
 
-**Major Improvements & Bug Fixes**
+Major Improvements & Bug Fixes
 
-Feature / Issue| Version 1.3| Version 1.4
+Feature / Issue| Previous Behaviour| Updated Behaviour
+AOD Window Stability| AOD window crashes and lifecycle-related issues| Improved AOD window lifecycle handling and stability
 AOD Media Controls| Displayed track title and artist only| Added Play/Pause and Previous/Next controls
-App Stability| Frequent application crashes reported| Major crash-related issues fixed
-AOD Window Compatibility| AOD window crashes on certain devices| Device-specific stability improvements
-OLED Burn-in Protection| Pixel shifting did not work reliably| Improved pixel-shifting behavior
-AOD Window Lifecycle| Stability and cleanup limitations| Improved receiver cleanup and lifecycle handling
-Power Button Dismissal| Less consistent dismissal behavior| Improved power-button dismissal handling
+Music Controls Initialization| Music controls could appear during AOD window activation| Added a 5-second delay before displaying music controls
+OLED Burn-in Protection| Pixel shifting did not work reliably| Improved pixel-shifting behaviour
+AOD Window Lifecycle| Stability and cleanup limitations| Improved activity lifecycle handling and resource cleanup
+Battery Dashboard| Displayed a battery usage graph| Replaced the graph with an Important Notes section
+AOD Torch Control| Torch control available in AOD| Replaced with a button to open the main AOD application
+Screen Saver Protection| Available through AOD Controls| Users are encouraged to enable Screen Saver for additional OLED/AMOLED protection
+Power Button Dismissal| Less consistent dismissal behaviour| Improved power-button dismissal handling
 Codebase Optimization| Standard implementation| Code cleanup, unused resource/import removal, and release build optimization
 
-Version 1.4 focuses on reliability, addressing previously reported crashes, media-control limitations, and OLED protection issues.
+Version 1.4 focuses on improving AOD window stability, reducing potential music-control initialization conflicts, simplifying the battery dashboard, and providing improved navigation and display protection options.
 
 ---
 
@@ -44,20 +47,23 @@ Version 1.4 focuses on reliability, addressing previously reported crashes, medi
   - Mint Teal
 - AOD Refresh Frequency: Configure update intervals of "500ms", "2sec", "3sec", "5sec" (default), "7sec", "10sec", and "15sec".
 
-## 2. Media Player Widget
+2. Media Player Widget
 
 Control currently playing media directly from the AOD window.
 
 - Displays the current track title and artist.
 - Play/Pause controls.
 - Previous and Next track controls.
+- Music controls appear 5 seconds after AOD window activation to reduce potential window initialization and lifecycle conflicts.
 - Disabled by default and can be enabled through Settings.
 
-## 3. OLED Burn-in Protection
+3. OLED Burn-in Protection
 
 - Pixel Shifting: Minute-by-minute pixel position adjustment to help reduce the risk of static image retention on OLED displays.
-- Configurable Protection: Enabled by default.
+- Configurable Protection: Pixel shifting is enabled by default.
 - LCD Compatibility: LCD users can disable pixel shifting to avoid unnecessary CPU activity.
+- Screen Saver Recommendation: Users are strongly encouraged to enable the Screen Saver feature through AOD Controls for additional OLED/AMOLED display protection.
+- Additional Protection: Screen Saver is provided as an additional display protection option alongside pixel shifting.
 
 ## 4. Independent Charging Telemetry Monitor
 
@@ -71,16 +77,12 @@ Real-time charging statistics include:
 - Live charging metrics.
 - Instant Reset Stats functionality.
 
-## 5. Battery Usage Dashboard
+5. Battery Usage Dashboard
 
 A battery monitoring interface inspired by the visual design of Stock Android and Google Pixel battery statistics.
 
 - Current battery percentage.
-- Battery level graph with percentage-based Y-axis.
-- Time-based X-axis labels.
-- Light-blue graph styling ("#8AB4F8").
-- Translucent graph fill.
-- Projected charging curve when the device is plugged in.
+- Important Notes section displaying useful battery-related information and recommendations.
 - Direct access to Android System Battery Settings for detailed per-app battery usage.
 
 ## 6. Extra Dim Detection & Power Saving
@@ -104,10 +106,11 @@ Additional behavior:
 
 Feature detection and availability may vary depending on the device manufacturer and Android version.
 
-## 7. AOD Navigation & Settings
+7. AOD Navigation & Settings
 
 - Settings Shortcut: Gear icon on the main dashboard provides direct access to Settings.
-- AOD Controls Hub: Dedicated section for screen saver timers, brightness reduction, and AOD refresh settings.
+- AOD Controls Hub: Dedicated section for Screen Saver timers, brightness reduction, and AOD refresh settings.
+- Main App Shortcut: A dedicated button in the AOD window allows users to open the main AOD application directly.
 - Back Navigation: Integrated Android "BackHandler" for navigating between AOD Controls, Settings, and Dashboard.
 
 ## 8. Power Button & Lockscreen Handling
@@ -123,10 +126,12 @@ Improved AOD dismissal and screen-state handling.
 ## 9. Screenshots
 
 - **AOD Window**
-  <img width="720" height="1600" alt="Screenshot_20261128-134355" src="https://github.com/user-attachments/assets/708b5f16-a75c-40cb-8123-2f00183593ce" />
+  <img width="431" height="956" alt="image" src="https://github.com/user-attachments/assets/3b6ce384-1013-415e-bd91-d1c3ef904b8d" />
+
 
 - **Dashboard**
-  <img width="720" height="1600" alt="Screenshot_20261128-192008" src="https://github.com/user-attachments/assets/0c2acc4a-de74-4a4b-a5d2-2930edf0a59a" />
+  <img width="416" height="949" alt="image" src="https://github.com/user-attachments/assets/5e57c7e8-44bd-49f8-83f0-e1c83443dfe7" />
+
 
 - **Settings**
   <img width="720" height="1916" alt="Screenshot_20261128-133836" src="https://github.com/user-attachments/assets/8c5347b6-4278-49fb-9bcf-b9fb1ff5c8d1" />
@@ -201,7 +206,7 @@ AOD users should review all permission requests before granting them. Never appr
 | Architecture | MVVM / Clean Architecture |
 | Asynchronous Processing | Kotlin Coroutines & StateFlow |
 | Background Services | AodForegroundService & ChargingTelemetryService |
-| Graphics | Compose Canvas, Custom Arc Gauge, Battery Charts |
+| Graphics | Compose Canvas, Custom Arc Gauge |
 | Text Rendering | Android Native Canvas |
 | Minimum SDK | Android 10 (API 29) |
 | Target SDK | Android 16 (API 36) |
