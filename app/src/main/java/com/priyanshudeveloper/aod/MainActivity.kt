@@ -68,7 +68,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -444,7 +443,7 @@ fun MainDashboardScreen(
             }
         }
 
-        // BLOCK 2: Battery Usage Graph & Top 3 Applications Block (Pixel Stock Design)
+        // BLOCK 2: Power Saving Note Block
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF141721)),
@@ -456,67 +455,34 @@ fun MainDashboardScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                // Stock Android Battery Usage Header Row with Instant Refresh Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Battery usage",
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White,
-                            fontFamily = FontFamily.SansSerif
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Power saving note",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontFamily = FontFamily.SansSerif
+                )
+                Spacer(modifier = Modifier.height(6.dp))
 
-                        Text(
-                            text = "${liveBattery.percentage}%",
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontFamily = AmoledFontFamily
-                        )
-                    }
-
-                    // Header Instant Refresh Button
-                    IconButton(
-                        onClick = {
-                            liveBattery = BatteryUtils.getBatteryInfo(context)
-                            Toast.makeText(context, "Battery usage refreshed", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(Color(0xFF1E2330), CircleShape)
-                            .border(1.dp, Color(0xFF333A48), CircleShape)
-                    ) {
-                        RefreshCanvasIcon(modifier = Modifier.size(24.dp), color = Color(0xFF60A5FA))
-                    }
-                }
+                Text(
+                    text = "To extend your phone's operating time and protect overall battery health, avoid relying on third-party battery optimization apps. This application does not artificially alter device power consumption. For effective power savings, tap the button below to open system battery settings and enable your device's native Power Saving Mode and Battery Optimization.",
+                    fontSize = 12.sp,
+                    color = Color(0xFFCBD5E1),
+                    fontFamily = AmoledFontFamily,
+                    lineHeight = 17.sp
+                )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Detailed Custom Canvas Battery Level Graph matching Pixel screenshot
-                BatteryLevelGraphCard(
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
-                    batteryPercentage = liveBattery.percentage,
-                    isCharging = liveBattery.isCharging,
-                    estimateString = liveBattery.estimateString
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Per-app battery usage note
                 Text(
-                    text = "To see per-app battery usage, open your system battery settings.",
+                    text = "Charging Telemetry Note: If the Charging Telemetry Monitor shows values higher than your phone's official maximum charging capacity, do not worry—this is a known Android Linux kernel driver reporting artifact on certain devices. To accurately measure your phone's peak charging speed, observe the Telemetry Monitor within 1 minute of enabling it, while keeping the main AOD service turned OFF and leaving the phone idle on charger.",
                     fontSize = 12.sp,
-                    color = Color(0xFF8E9BAE),
-                    fontFamily = AmoledFontFamily
+                    color = Color(0xFF94A3B8),
+                    fontFamily = AmoledFontFamily,
+                    lineHeight = 17.sp
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -573,6 +539,22 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         isExtraDimEnabled = ExtraDimUtils.isExtraDimEnabled(context)
+    }
+
+    // Lifecycle observer to ensure music control switch stays OFF if Notification Access permission is missing
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val hasPermission = MediaHelper.isNotificationListenerGranted(context)
+                if (!hasPermission && isMediaPlayerEnabled) {
+                    isMediaPlayerEnabled = false
+                    AodPrefs.setMediaPlayerEnabled(context, false)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val scrollState = rememberScrollState()
@@ -827,11 +809,11 @@ fun SettingsScreen(
                     Switch(
                         checked = isMediaPlayerEnabled,
                         onCheckedChange = { enabled ->
-                            isMediaPlayerEnabled = enabled
-                            AodPrefs.setMediaPlayerEnabled(context, enabled)
                             if (enabled) {
                                 if (!MediaHelper.isNotificationListenerGranted(context)) {
-                                    Toast.makeText(context, "Please grant Notification Access for Music Control on AOD", Toast.LENGTH_LONG).show()
+                                    isMediaPlayerEnabled = false
+                                    AodPrefs.setMediaPlayerEnabled(context, false)
+                                    Toast.makeText(context, "Notification Access permission is required for Music Control on AOD", Toast.LENGTH_LONG).show()
                                     try {
                                         val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -841,9 +823,13 @@ fun SettingsScreen(
                                         Toast.makeText(context, "Could not open Notification Access settings", Toast.LENGTH_SHORT).show()
                                     }
                                 } else {
+                                    isMediaPlayerEnabled = true
+                                    AodPrefs.setMediaPlayerEnabled(context, true)
                                     Toast.makeText(context, "Music Control on AOD enabled", Toast.LENGTH_SHORT).show()
                                 }
                             } else {
+                                isMediaPlayerEnabled = false
+                                AodPrefs.setMediaPlayerEnabled(context, false)
                                 Toast.makeText(context, "Music Control on AOD disabled", Toast.LENGTH_SHORT).show()
                             }
                         },
@@ -856,7 +842,7 @@ fun SettingsScreen(
             }
         }
 
-        // BLOCK 4: OLED Burn-In Protection Option
+        // BLOCK 4: OLED/AMOLED Burn-In Protection Option
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -877,7 +863,7 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "OLED Burn-In Protection",
+                            text = "OLED/AMOLED burn-in protection",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -885,7 +871,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Shift pixel positions every minute to prevent OLED burn-in. LCD screen users can turn this OFF to save CPU cycles. Default: On.",
+                            text = "Shifts and resizes pixel positions every 60 seconds to prevent static image retention on OLED/AMOLED displays. LCD screen users can turn this OFF to save CPU cycles. Default: On.",
                             fontSize = 11.sp,
                             color = Color(0xFF8E9BAE),
                             fontFamily = AmoledFontFamily
@@ -1478,171 +1464,7 @@ fun TelemetryMetricCard(
     }
 }
 
-@Composable
-fun BatteryLevelGraphCard(
-    modifier: Modifier = Modifier,
-    batteryPercentage: Int = 18,
-    isCharging: Boolean = false,
-    estimateString: String = "8 hrs left until full"
-) {
-    Column(modifier = modifier) {
-        Canvas(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val totalWidth = size.width
-            val totalHeight = size.height
 
-            val rightPadding = 38.dp.toPx()
-            val bottomPadding = 18.dp.toPx()
-            val graphWidth = totalWidth - rightPadding
-            val graphHeight = totalHeight - bottomPadding
-
-            // 1. Horizontal Grid Lines and Y-Axis Percentage Labels on the Right (100%, 50%, 0%)
-            val yLevels = listOf(Pair(100, 0f), Pair(50, graphHeight * 0.5f), Pair(0, graphHeight))
-            for ((pct, y) in yLevels) {
-                drawLine(
-                    color = Color(0xFF262C3D),
-                    start = Offset(0f, y),
-                    end = Offset(graphWidth, y),
-                    strokeWidth = 1.dp.toPx()
-                )
-
-                drawContext.canvas.nativeCanvas.drawText(
-                    "$pct%",
-                    graphWidth + 8.dp.toPx(),
-                    y + 4.dp.toPx(),
-                    android.graphics.Paint().apply {
-                        color = android.graphics.Color.parseColor("#94A3B8")
-                        textSize = 10.sp.toPx()
-                        typeface = android.graphics.Typeface.SANS_SERIF
-                        isAntiAlias = true
-                    }
-                )
-            }
-
-            // 2. X-Axis Labels (24 hrs ago on left, estimate or now on right)
-            drawContext.canvas.nativeCanvas.drawText(
-                "24 hrs ago",
-                0f,
-                totalHeight - 2.dp.toPx(),
-                android.graphics.Paint().apply {
-                    color = android.graphics.Color.parseColor("#94A3B8")
-                    textSize = 10.sp.toPx()
-                    typeface = android.graphics.Typeface.SANS_SERIF
-                    textAlign = android.graphics.Paint.Align.LEFT
-                    isAntiAlias = true
-                }
-            )
-
-            val rightLabel = if (isCharging) {
-                if (estimateString.contains("Full", ignoreCase = true)) "Full" else "$estimateString left until full"
-            } else {
-                "Discharging"
-            }
-
-            drawContext.canvas.nativeCanvas.drawText(
-                rightLabel,
-                graphWidth,
-                totalHeight - 2.dp.toPx(),
-                android.graphics.Paint().apply {
-                    color = android.graphics.Color.parseColor("#94A3B8")
-                    textSize = 10.sp.toPx()
-                    typeface = android.graphics.Typeface.SANS_SERIF
-                    textAlign = android.graphics.Paint.Align.RIGHT
-                    isAntiAlias = true
-                }
-            )
-
-            // 3. Discharging Segment (Solid Light Blue Line matching Pixel screenshot)
-            val point1 = Offset(0f, graphHeight * 0.12f)
-            val point2 = Offset(graphWidth * 0.15f, graphHeight * 0.40f)
-            val point3 = Offset(graphWidth * 0.32f, graphHeight * 0.52f)
-            val point4 = Offset(graphWidth * 0.42f, graphHeight * 0.48f)
-
-            // Break / Gap in line matching Pixel screenshot
-            val point5 = Offset(graphWidth * 0.48f, graphHeight * 0.46f)
-            val point6 = Offset(graphWidth * 0.70f, graphHeight * 0.60f)
-            val point7 = Offset(graphWidth * 0.82f, graphHeight * 0.82f)
-
-            // Current battery level point (e.g. 18%)
-            val currentPointY = graphHeight * (1f - (batteryPercentage / 100f).coerceIn(0f, 1f))
-            val currentPoint = Offset(graphWidth * 0.88f, currentPointY)
-
-            // Segment A Path
-            val segmentA = Path().apply {
-                moveTo(point1.x, point1.y)
-                cubicTo((point1.x + point2.x) / 2, point1.y, (point1.x + point2.x) / 2, point2.y, point2.x, point2.y)
-                cubicTo((point2.x + point3.x) / 2, point2.y, (point2.x + point3.x) / 2, point3.y, point3.x, point3.y)
-                lineTo(point4.x, point4.y)
-            }
-
-            val fillPathA = Path().apply {
-                addPath(segmentA)
-                lineTo(point4.x, graphHeight)
-                lineTo(point1.x, graphHeight)
-                close()
-            }
-
-            drawPath(
-                path = fillPathA,
-                color = Color(0x228AB4F8)
-            )
-
-            drawPath(
-                path = segmentA,
-                color = Color(0xFF8AB4F8),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // Segment B Path
-            val segmentB = Path().apply {
-                moveTo(point5.x, point5.y)
-                cubicTo((point5.x + point6.x) / 2, point5.y, (point5.x + point6.x) / 2, point6.y, point6.x, point6.y)
-                cubicTo((point6.x + point7.x) / 2, point6.y, (point6.x + point7.x) / 2, point7.y, point7.x, point7.y)
-                lineTo(currentPoint.x, currentPoint.y)
-            }
-
-            val fillPathB = Path().apply {
-                addPath(segmentB)
-                lineTo(currentPoint.x, graphHeight)
-                lineTo(point5.x, graphHeight)
-                close()
-            }
-
-            drawPath(
-                path = fillPathB,
-                color = Color(0x228AB4F8)
-            )
-
-            drawPath(
-                path = segmentB,
-                color = Color(0xFF8AB4F8),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // 4. Projected Dotted Line when Charging (matching Pixel screenshot)
-            if (isCharging) {
-                val targetPoint = Offset(graphWidth, 0f) // 100% full
-                val projectionPath = Path().apply {
-                    moveTo(currentPoint.x, currentPoint.y)
-                    lineTo(targetPoint.x, targetPoint.y)
-                }
-
-                drawPath(
-                    path = projectionPath,
-                    color = Color(0xFFE2E8F0),
-                    style = Stroke(
-                        width = 2.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f),
-                        cap = StrokeCap.Round
-                    )
-                )
-            }
-
-            // Current level dot node
-            drawCircle(color = Color.White, radius = 4.dp.toPx(), center = currentPoint)
-            drawCircle(color = Color(0xFF8AB4F8), radius = 2.5.dp.toPx(), center = currentPoint)
-        }
-    }
-}
 
 @Composable
 fun FlowRadioButtonGrid(
@@ -1733,88 +1555,6 @@ fun ForwardCanvasIcon(modifier: Modifier = Modifier, color: Color = Color.White)
             path = path,
             color = color,
             style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-        )
-    }
-}
-
-// Refresh Canvas Icon - Corrected Alignment
-@Composable
-fun RefreshCanvasIcon(
-    modifier: Modifier = Modifier,
-    color: Color = Color.White
-) {
-    Canvas(modifier = modifier) {
-
-        val strokeWidth = 2.5.dp.toPx()
-        val radius = size.minDimension / 2f - strokeWidth
-        val centerPoint = center
-
-        val startAngle = 45f
-        val sweepAngle = 280f
-        val endAngle = startAngle + sweepAngle
-
-        // Circular Refresh Arc
-        drawArc(
-            color = color,
-            startAngle = startAngle,
-            sweepAngle = sweepAngle,
-            useCenter = false,
-            topLeft = Offset(
-                centerPoint.x - radius,
-                centerPoint.y - radius
-            ),
-            size = Size(radius * 2f, radius * 2f),
-            style = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round
-            )
-        )
-
-        // Calculate Arrowhead Position at Arc Endpoint
-        val angleRad = Math.toRadians(endAngle.toDouble())
-
-        val tipX = centerPoint.x +
-                radius * kotlin.math.cos(angleRad).toFloat()
-
-        val tipY = centerPoint.y +
-                radius * kotlin.math.sin(angleRad).toFloat()
-
-        // Arrow Direction
-        val tangentX = -kotlin.math.sin(angleRad).toFloat()
-        val tangentY = kotlin.math.cos(angleRad).toFloat()
-
-        val normalX = -tangentY
-        val normalY = tangentX
-
-        val headLength = 3.dp.toPx()
-        val headWidth = 3.dp.toPx()
-
-        val baseX = tipX - tangentX * headLength
-        val baseY = tipY - tangentY * headLength
-
-        // Draw Properly Connected Arrowhead
-        val headPath = Path().apply {
-
-            moveTo(
-                baseX + normalX * headWidth,
-                baseY + normalY * headWidth
-            )
-
-            lineTo(tipX, tipY)
-
-            lineTo(
-                baseX - normalX * headWidth,
-                baseY - normalY * headWidth
-            )
-        }
-
-        drawPath(
-            path = headPath,
-            color = color,
-            style = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round
-            )
         )
     }
 }

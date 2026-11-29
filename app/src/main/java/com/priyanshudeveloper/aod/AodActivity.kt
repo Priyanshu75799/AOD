@@ -4,20 +4,22 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +81,7 @@ import com.priyanshudeveloper.aod.phoenixengine.core.MediaHelper
 import com.priyanshudeveloper.aod.phoenixengine.core.MediaInfo
 import com.priyanshudeveloper.aod.ui.theme.AODTheme
 import com.priyanshudeveloper.aod.ui.theme.AmoledFontFamily
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,17 +94,16 @@ import kotlin.math.sin
 class AodActivity : ComponentActivity() {
 
     private var isReceiverRegistered = false
+    private var isDismissing = false
 
     private val screenEventsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             try {
                 when (intent.action) {
                     Intent.ACTION_USER_PRESENT,
-                    Intent.ACTION_SCREEN_OFF,
-                    Intent.ACTION_SCREEN_ON,
                     @Suppress("DEPRECATION")
                     Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
-                        finish()
+                        dismissAndWakeScreen()
                     }
                 }
             } catch (_: Exception) {}
@@ -115,8 +119,6 @@ class AodActivity : ComponentActivity() {
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
             @Suppress("DEPRECATION")
             addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
         }
@@ -128,14 +130,28 @@ class AodActivity : ComponentActivity() {
 
         setContent {
             AODTheme {
-                AodScreen(onDismiss = { finish() })
+                AodScreen(onDismiss = { dismissAndWakeScreen() })
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        setupAodWindow()
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_POWER || keyCode == KeyEvent.KEYCODE_WAKEUP || keyCode == KeyEvent.KEYCODE_SLEEP) {
+            dismissAndWakeScreen()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_POWER) {
-            finish()
+        if (keyCode == KeyEvent.KEYCODE_POWER || keyCode == KeyEvent.KEYCODE_WAKEUP || keyCode == KeyEvent.KEYCODE_SLEEP) {
+            dismissAndWakeScreen()
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -143,14 +159,40 @@ class AodActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        finish()
+        dismissAndWakeScreen()
+    }
+
+    fun dismissAndWakeScreen() {
+        if (isDismissing) return
+        isDismissing = true
+
+        try {
+            setWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+        } catch (_: Exception) {}
+
+        try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            @Suppress("DEPRECATION")
+            val wakeLock = powerManager?.newWakeLock(
+                PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "AOD:WakeUpScreen"
+            )
+            wakeLock?.acquire(2000L)
+        } catch (_: Exception) {}
+
+        try {
+            AodManager.onUserDismissedAod()
+        } catch (_: Exception) {}
+
+        try {
+            if (!isFinishing && !isDestroyed) {
+                finish()
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        try {
-            toggleTorch(this, false)
-        } catch (_: Exception) {}
         if (isReceiverRegistered) {
             try {
                 unregisterReceiver(screenEventsReceiver)
@@ -163,7 +205,15 @@ class AodActivity : ComponentActivity() {
     private fun setupAodWindow() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        )
+        try {
+            window.setWindowAnimations(0)
+        } catch (_: Exception) {}
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes.layoutInDisplayCutoutMode =
@@ -177,27 +227,17 @@ class AodActivity : ComponentActivity() {
     }
 
     fun setWindowBrightness(brightness: Float) {
-        val layoutParams = window.attributes
-        layoutParams.screenBrightness = brightness.coerceIn(0.0005f, 1.0f)
-        window.attributes = layoutParams
-    }
-}
-
-fun toggleTorch(context: Context, turnOn: Boolean): Boolean {
-    return try {
-        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
-        val cameraId = cameraManager?.cameraIdList?.firstOrNull { id ->
-            cameraManager.getCameraCharacteristics(id)
-                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-        }
-        if (cameraId != null) {
-            cameraManager.setTorchMode(cameraId, turnOn)
-            true
-        } else {
-            false
-        }
-    } catch (_: Exception) {
-        false
+        try {
+            if (!isFinishing && !isDestroyed) {
+                val layoutParams = window?.attributes ?: return
+                if (brightness < 0f) {
+                    layoutParams.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                } else {
+                    layoutParams.screenBrightness = brightness.coerceIn(0.0005f, 1.0f)
+                }
+                window?.attributes = layoutParams
+            }
+        } catch (_: Exception) {}
     }
 }
 
@@ -214,7 +254,6 @@ fun AodScreen(
     var tapCount by remember { mutableIntStateOf(0) }
     var lastTapTime by remember { mutableLongStateOf(0L) }
 
-    var isTorchOn by remember { mutableStateOf(false) }
     var lastSettingsTapTime by remember { mutableLongStateOf(0L) }
 
     var serviceElapsedSeconds by remember { mutableLongStateOf(0L) }
@@ -232,6 +271,13 @@ fun AodScreen(
     val isExtraDimActive = remember { ExtraDimUtils.isExtraDimEnabled(context) }
 
     var mediaInfo by remember { mutableStateOf(MediaInfo()) }
+    var isMediaWidgetDelayPassed by remember { mutableStateOf(false) }
+
+    // 5-second delay timer after AOD window becomes active before showing music control block
+    LaunchedEffect(Unit) {
+        delay(5000L)
+        isMediaWidgetDelayPassed = true
+    }
 
     // Parse Battery Arc Color
     val activeArcColor = remember(arcColorHexPref) {
@@ -254,7 +300,20 @@ fun AodScreen(
         val activity = context as? AodActivity
         val minDimBrightness = if (isExtraDimActive) 0.0005f else 0.01f
 
-        if (isSaverEnabled && screenOnMs > 0L && screenOffMs > 0L) {
+        if (!isSaverEnabled || screenOnMs == -1L) {
+            // Default Always-On Display Mode
+            isScreenSaverOffPhase = false
+            activity?.setWindowBrightness(0.5f)
+            if (reduceDelayMs > 0L) {
+                delay(reduceDelayMs)
+                activity?.setWindowBrightness(minDimBrightness)
+            }
+        } else if (screenOnMs == 0L) {
+            // Screen-on-timer is Off -> Keep screen off phase
+            isScreenSaverOffPhase = true
+            activity?.setWindowBrightness(0.0005f)
+        } else {
+            // Cyclic Screen Saver mode (screenOnMs > 0L)
             var isFirstCycle = true
             while (isActive) {
                 isScreenSaverOffPhase = false
@@ -277,17 +336,13 @@ fun AodScreen(
 
                 isScreenSaverOffPhase = true
                 activity?.setWindowBrightness(0.0005f)
-                delay(screenOffMs)
-            }
-        } else if (isSaverEnabled && screenOnMs == 0L) {
-            isScreenSaverOffPhase = true
-            activity?.setWindowBrightness(0.0005f)
-        } else {
-            isScreenSaverOffPhase = false
-            activity?.setWindowBrightness(0.5f)
-            if (reduceDelayMs > 0L) {
-                delay(reduceDelayMs)
-                activity?.setWindowBrightness(minDimBrightness)
+
+                if (screenOffMs > 0L) {
+                    delay(screenOffMs)
+                } else {
+                    // screenOffMs == -1L ("Always off display") -> remain in screen off phase
+                    break
+                }
             }
         }
     }
@@ -306,9 +361,13 @@ fun AodScreen(
         }
     }
 
-    // Enhanced AMOLED Display Protection System - Wide Distance Pixel Shifting Offsets
+    val scope = rememberCoroutineScope()
+    var dimJob by remember { mutableStateOf<Job?>(null) }
+
+    // Enhanced AMOLED Display Protection System - Wide Distance Pixel Shifting & Content Scaling/Compression
     var shiftX by remember { mutableStateOf(0.dp) }
     var shiftY by remember { mutableStateOf(0.dp) }
+    var contentScale by remember { mutableFloatStateOf(1.0f) }
 
     val animatedShiftX by animateDpAsState(
         targetValue = if (isOledProtectionOptionEnabled) shiftX else 0.dp,
@@ -320,12 +379,18 @@ fun AodScreen(
         animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
         label = "shiftYAnimation"
     )
+    val animatedScale by animateFloatAsState(
+        targetValue = if (isOledProtectionOptionEnabled) contentScale else 1.0f,
+        animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+        label = "scaleAnimation"
+    )
 
-    // High-Displacement Pixel Shifting Loop (runs every 60s to guarantee 100% pixel clearance)
+    // High-Displacement Pixel Shifting & Compression Loop (runs every 60s to shift and resize content)
     LaunchedEffect(isOledProtectionOptionEnabled) {
         if (isOledProtectionOptionEnabled) {
             val stepPositionsX = intArrayOf(-42, -20, 0, 22, 42, -35, 18, -15, 38)
             val stepPositionsY = intArrayOf(-50, -25, 0, 25, 52, 38, -42, 18, -32)
+            val stepScales = floatArrayOf(0.95f, 0.98f, 1.0f, 1.02f, 0.96f, 1.03f, 0.97f, 1.01f, 0.94f)
             var stepIndex = 0
 
             while (isActive) {
@@ -337,10 +402,29 @@ fun AodScreen(
 
                 shiftX = (stepPositionsX[stepIndex] + jitterX).dp
                 shiftY = (stepPositionsY[stepIndex] + jitterY).dp
+                contentScale = stepScales[stepIndex]
             }
         } else {
             shiftX = 0.dp
             shiftY = 0.dp
+            contentScale = 1.0f
+        }
+    }
+
+    // High-frequency Instant Music Metadata Update Loop (updates title/artist immediately on song change)
+    LaunchedEffect(isMediaPlayerOptionEnabled) {
+        if (isMediaPlayerOptionEnabled && MediaHelper.isNotificationListenerGranted(context)) {
+            while (isActive) {
+                try {
+                    val info = MediaHelper.getCurrentMediaInfo(context)
+                    if (info != mediaInfo) {
+                        mediaInfo = info
+                    }
+                } catch (_: Exception) {}
+                delay(500L)
+            }
+        } else {
+            mediaInfo = MediaInfo()
         }
     }
 
@@ -370,13 +454,6 @@ fun AodScreen(
                 batteryInfo = BatteryUtils.getBatteryInfo(context)
             } catch (_: Exception) {}
 
-            // Refresh Media Info if feature enabled
-            if (isMediaPlayerOptionEnabled) {
-                try {
-                    mediaInfo = MediaHelper.getCurrentMediaInfo(context)
-                } catch (_: Exception) {}
-            }
-
             delay(updateIntervalMs)
         }
     }
@@ -386,6 +463,8 @@ fun AodScreen(
         animationSpec = tween(durationMillis = 800),
         label = "batteryPercentage"
     )
+
+    val hasNotificationPermission = remember(context) { MediaHelper.isNotificationListenerGranted(context) }
 
     Box(
         modifier = Modifier
@@ -402,11 +481,20 @@ fun AodScreen(
                         }
                         lastTapTime = currentTime
 
-                        if (tapCount >= 3) {
-                            if (isTorchOn) {
-                                isTorchOn = false
-                                toggleTorch(context, false)
+                        val activity = context as? AodActivity
+                        val minDimBrightness = if (isExtraDimActive) 0.0005f else 0.01f
+
+                        if (tapCount == 2) {
+                            // Double-tap: boost brightness to 50% for 3 seconds then revert to minimum
+                            dimJob?.cancel()
+                            dimJob = scope.launch {
+                                activity?.setWindowBrightness(0.5f)
+                                delay(3000L)
+                                activity?.setWindowBrightness(minDimBrightness)
                             }
+                        } else if (tapCount >= 3) {
+                            // Triple-tap: dismiss AOD window
+                            dimJob?.cancel()
                             onDismiss()
                         }
                     }
@@ -418,7 +506,12 @@ fun AodScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .offset(x = animatedShiftX, y = animatedShiftY),
+                    .graphicsLayer {
+                        scaleX = animatedScale
+                        scaleY = animatedScale
+                        translationX = animatedShiftX.toPx()
+                        translationY = animatedShiftY.toPx()
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -446,8 +539,12 @@ fun AodScreen(
                     )
                 }
 
-                // Media Player Widget (If enabled and active session)
-                if (isMediaPlayerOptionEnabled && mediaInfo.hasSession) {
+                // Media Player Widget (Only if enabled, granted permission, active session, and 5 seconds passed since AOD window became active)
+                AnimatedVisibility(
+                    visible = isMediaWidgetDelayPassed && isMediaPlayerOptionEnabled && hasNotificationPermission && mediaInfo.hasSession,
+                    enter = fadeIn(animationSpec = tween(600)),
+                    exit = fadeOut(animationSpec = tween(600))
+                ) {
                     AodMediaWidget(
                         mediaInfo = mediaInfo
                     )
@@ -602,32 +699,24 @@ fun AodScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Torch Button (Tap-and-Hold to turn ON, Single tap to turn OFF)
+                    // Open App Button ('>>>' icon with completely black background)
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .background(if (isTorchOn) Color(0xFF3B82F6) else Color.Black, CircleShape)
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = {
-                                        if (isTorchOn) {
-                                            isTorchOn = false
-                                            toggleTorch(context, false)
-                                        }
-                                    },
-                                    onLongPress = {
-                                        if (!isTorchOn) {
-                                            isTorchOn = true
-                                            toggleTorch(context, true)
-                                        }
+                            .background(Color.Black, CircleShape)
+                            .clickable {
+                                try {
+                                    val appIntent = Intent(context, MainActivity::class.java).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                     }
-                                )
+                                    context.startActivity(appIntent)
+                                } catch (_: Exception) {}
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        TorchCanvasIcon(
+                        TripleForwardCanvasIcon(
                             modifier = Modifier.size(20.dp),
-                            isOn = isTorchOn
+                            color = Color(0xFF64748B)
                         )
                     }
 
@@ -724,34 +813,27 @@ fun AodInfoCard(
 }
 
 @Composable
-fun TorchCanvasIcon(modifier: Modifier = Modifier, isOn: Boolean = false) {
-    val iconColor = if (isOn) Color.White else Color(0xFF64748B)
+fun TripleForwardCanvasIcon(modifier: Modifier = Modifier, color: Color = Color(0xFF64748B)) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
+        val stroke = 1.8.dp.toPx()
 
-        val headPath = Path().apply {
-            moveTo(w * 0.3f, h * 0.25f)
-            lineTo(w * 0.7f, h * 0.25f)
-            lineTo(w * 0.62f, h * 0.42f)
-            lineTo(w * 0.38f, h * 0.42f)
-            close()
-        }
-        drawPath(path = headPath, color = iconColor, style = Stroke(width = 1.8.dp.toPx()))
+        val arrowWidth = w * 0.22f
+        val spacing = w * 0.26f
 
-        val bodyPath = Path().apply {
-            moveTo(w * 0.38f, h * 0.42f)
-            lineTo(w * 0.62f, h * 0.42f)
-            lineTo(w * 0.58f, h * 0.88f)
-            lineTo(w * 0.42f, h * 0.88f)
-            close()
-        }
-        drawPath(path = bodyPath, color = iconColor, style = Stroke(width = 1.8.dp.toPx()))
-
-        if (isOn) {
-            drawLine(iconColor, Offset(w * 0.3f, h * 0.18f), Offset(w * 0.2f, h * 0.06f), strokeWidth = 1.8.dp.toPx())
-            drawLine(iconColor, Offset(w * 0.5f, h * 0.15f), Offset(w * 0.5f, h * 0.04f), strokeWidth = 1.8.dp.toPx())
-            drawLine(iconColor, Offset(w * 0.7f, h * 0.18f), Offset(w * 0.8f, h * 0.06f), strokeWidth = 1.8.dp.toPx())
+        for (i in 0 until 3) {
+            val startX = w * 0.12f + i * spacing
+            val path = Path().apply {
+                moveTo(startX, h * 0.25f)
+                lineTo(startX + arrowWidth, h * 0.50f)
+                lineTo(startX, h * 0.75f)
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
         }
     }
 }

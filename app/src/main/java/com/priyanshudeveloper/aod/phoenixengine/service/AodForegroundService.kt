@@ -13,6 +13,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.priyanshudeveloper.aod.AodActivity
@@ -40,6 +42,7 @@ class AodForegroundService : Service() {
     private var isReceiverRegistered = false
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var updateJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -52,13 +55,18 @@ class AodForegroundService : Service() {
                     stopAppAndService()
                 }
                 Intent.ACTION_SCREEN_OFF -> {
-                    if (BatteryUtils.isPluggedIn(context)) {
+                    val powerManager = context.getSystemService(POWER_SERVICE) as? PowerManager
+                    if (AodManager.shouldSuppressAodLaunch()) {
+                        Log.d("AodForegroundService", "AOD launch suppressed: User recently pressed power button / dismissed AOD.")
+                    } else if (powerManager?.isInteractive == true) {
+                        Log.d("AodForegroundService", "AOD launch suppressed: Device screen is interactive.")
+                    } else if (BatteryUtils.isPluggedIn(context)) {
                         launchAodActivity()
                     }
                 }
                 Intent.ACTION_POWER_CONNECTED -> {
                     val powerManager = context.getSystemService(POWER_SERVICE) as? PowerManager
-                    if (powerManager?.isInteractive == false) {
+                    if (!AodManager.shouldSuppressAodLaunch() && powerManager?.isInteractive == false) {
                         launchAodActivity()
                     }
                 }
@@ -80,7 +88,9 @@ class AodForegroundService : Service() {
         try {
             ContextCompat.registerReceiver(this, batteryReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
             isReceiverRegistered = true
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.e("AodForegroundService", "Error registering battery receiver", e)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -123,11 +133,20 @@ class AodForegroundService : Service() {
         if (isReceiverRegistered) {
             try {
                 unregisterReceiver(batteryReceiver)
-            } catch (_: Exception) {
-                // Ignore if already unregistered
+            } catch (e: Exception) {
+                Log.e("AodForegroundService", "Error unregistering battery receiver", e)
             }
             isReceiverRegistered = false
         }
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (e: Exception) {
+            Log.e("AodForegroundService", "Error releasing WakeLock on service destroy", e)
+        }
+        wakeLock = null
+
         AodManager.isServiceRunning.value = false
         AodManager.serviceStartTimeMs = 0L
         AodManager.initialServiceBatteryPercentage = -1
@@ -184,17 +203,49 @@ class AodForegroundService : Service() {
     }
 
     private fun launchAodActivity() {
-        val powerManager = getSystemService(POWER_SERVICE) as? PowerManager
-        @Suppress("DEPRECATION")
-        val wakeLock = powerManager?.newWakeLock(
-            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
-            "AOD:WakeLock"
-        )
-        wakeLock?.acquire(3000)
+        try {
+            if (!BatteryUtils.isPluggedIn(this)) {
+                Log.d("AodForegroundService", "Charger disconnected. Skipping AOD activity launch.")
+                return
+            }
 
-        val aodIntent = Intent(this, AodActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (AodManager.shouldSuppressAodLaunch()) {
+                Log.d("AodForegroundService", "AOD launch suppressed: User recently pressed power button / dismissed AOD.")
+                return
+            }
+
+            val powerManager = getSystemService(POWER_SERVICE) as? PowerManager
+            if (powerManager?.isInteractive == true) {
+                Log.d("AodForegroundService", "AOD launch suppressed: Device screen is interactive.")
+                return
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+                Log.w("AodForegroundService", "Overlay permission not granted. Cannot launch AOD window.")
+                return
+            }
+            if (wakeLock == null) {
+                @Suppress("DEPRECATION")
+                wakeLock = powerManager?.newWakeLock(
+                    PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                    "AOD:WakeLock"
+                )
+            }
+            try {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock?.release()
+                }
+                wakeLock?.acquire(3000L)
+            } catch (e: Exception) {
+                Log.e("AodForegroundService", "Failed to acquire WakeLock", e)
+            }
+
+            val aodIntent = Intent(this, AodActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            startActivity(aodIntent)
+        } catch (e: Exception) {
+            Log.e("AodForegroundService", "Failed to launch AodActivity from background service", e)
         }
-        startActivity(aodIntent)
     }
 }
